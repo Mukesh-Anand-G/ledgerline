@@ -1,4 +1,4 @@
-"""SQLite persistence."""
+"""SQLite persistence and structured observability tables."""
 from __future__ import annotations
 
 import json
@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS invoices (
     needs_review INTEGER NOT NULL DEFAULT 0,
     review_reasons_json TEXT,
     required_approvals INTEGER NOT NULL DEFAULT 1,
+    evidence_json TEXT,
     status TEXT NOT NULL DEFAULT 'ready_for_approval',
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
@@ -42,12 +43,21 @@ CREATE TABLE IF NOT EXISTS approvals (
     invoice_id INTEGER NOT NULL REFERENCES invoices(id),
     user_id TEXT NOT NULL,
     note TEXT,
-    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(invoice_id, user_id)
 );
 CREATE TABLE IF NOT EXISTS payments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    invoice_id INTEGER NOT NULL REFERENCES invoices(id),
+    invoice_id INTEGER NOT NULL UNIQUE REFERENCES invoices(id),
     amount REAL NOT NULL,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    invoice_id INTEGER NOT NULL REFERENCES invoices(id),
+    action TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    note TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS llm_calls (
@@ -55,6 +65,10 @@ CREATE TABLE IF NOT EXISTS llm_calls (
     invoice_id INTEGER REFERENCES invoices(id),
     document_id TEXT,
     model TEXT,
+    prompt_version TEXT,
+    policy_version TEXT,
+    masked_prompt TEXT,
+    raw_response TEXT,
     input_tokens INTEGER,
     output_tokens INTEGER,
     cost_usd REAL,
@@ -64,10 +78,22 @@ CREATE TABLE IF NOT EXISTS llm_calls (
 """
 
 
+def _ensure_columns(conn: sqlite3.Connection) -> None:
+    """Safely migrate existing SQLite databases if opened from an older schema."""
+    inv_cols = {r[1] for r in conn.execute("PRAGMA table_info(invoices)").fetchall()}
+    if "evidence_json" not in inv_cols:
+        conn.execute("ALTER TABLE invoices ADD COLUMN evidence_json TEXT")
+    call_cols = {r[1] for r in conn.execute("PRAGMA table_info(llm_calls)").fetchall()}
+    for col in ("prompt_version", "policy_version", "masked_prompt", "raw_response"):
+        if col not in call_cols:
+            conn.execute(f"ALTER TABLE llm_calls ADD COLUMN {col} TEXT")
+
+
 def connect(path: str) -> sqlite3.Connection:
     conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    _ensure_columns(conn)
     return conn
 
 
@@ -78,7 +104,14 @@ def get_invoice(conn: sqlite3.Connection, invoice_id: int) -> dict | None:
     inv = dict(row)
     for col in ("line_items_json", "warnings_json", "review_reasons_json"):
         inv[col.removesuffix("_json")] = json.loads(inv.pop(col) or "[]")
+    inv["evidence"] = json.loads(inv.pop("evidence_json", None) or "{}")
     inv["needs_review"] = bool(inv["needs_review"])
+    approvals_rows = conn.execute(
+        "SELECT user_id, note, created_at FROM approvals WHERE invoice_id = ? ORDER BY id ASC",
+        (invoice_id,),
+    ).fetchall()
+    inv["approvals_list"] = [dict(r) for r in approvals_rows]
+    inv["approvals_count"] = len(inv["approvals_list"])
     usage = conn.execute(
         "SELECT COUNT(*) AS calls, COALESCE(SUM(input_tokens), 0) AS input_tokens, "
         "COALESCE(SUM(output_tokens), 0) AS output_tokens, COALESCE(SUM(cost_usd), 0) AS cost_usd, "
