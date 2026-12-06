@@ -16,7 +16,12 @@ def get_client() -> LLMClient:
     if settings.llm_provider == "openai_compat":
         from .openai_compat import OpenAICompatClient
 
-        return OpenAICompatClient(settings.openai_base_url, settings.openai_api_key, settings.llm_model)
+        return OpenAICompatClient(
+            settings.openai_base_url,
+            settings.openai_api_key,
+            settings.llm_model,
+            fallback_model=settings.llm_fallback_model,
+        )
     if settings.llm_provider == "fake":
         from .fake import FakeClient
 
