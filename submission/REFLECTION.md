@@ -19,6 +19,13 @@ In `predictions_disputed.jsonl`, I extracted the primary invoice currency and am
 
 ---
 
+## What I cut for time, and why
+
+- **Multi-model escalation benchmarking (Part 4B):** Once deterministic validation (`validation.py`), 0-LLM `.json` parsing, and a single pass of `gemini-3.1-flash-lite` achieved 24/24 routing accuracy at ₹0.0138/doc and 2.16s p95 latency, building a multi-tier model cascade had much lower business value than building Part 4A's source-linked evidence viewer and server-side approval guards (though we still built retry/backoff and `LLM_FALLBACK_MODEL` support into `openai_compat.py`).
+- **Inline field editing in the UI and SQLite integer-paise migration:** Left out to keep database schema changes backward-compatible with the starter test suite and focus on the highest-risk payment and compliance bugs first.
+
+---
+
 ## With one more week
 
 1. **Allow inline field corrections in the Reviewer UI before approval (Days 1–2):** Right now, if OCR garbles a GSTIN (`disp_01` `27AAKCS4B21M1ZW`) or date, a clerk can see the highlighted source span and reject/approve with a note, but can't edit `supplier_gstin` in-place and re-run `validation.run_checks()` with an audit trail of the manual edit.

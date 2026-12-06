@@ -29,7 +29,7 @@
     ```
     Expected in `dev.jsonl`: `"needs_review": true, "review_reasons": ["totals_mismatch"]`.
 - **What it could cost Meridian (F1 to F3):** On the 24-document dev set alone, missing `dev_015` (₹34,220 duplicate payment) and `dev_008` (₹900 overcharge) costs **₹35,120**. Scaled to Meridian's 3,000 documents/month (where 13% = 390 docs have genuine issues per `PRODUCT_BRIEF.md`), if 2 out of 13 problem invoices (~60 invoices/month, average value ~₹45,000) are routed ready and even a third of those are duplicate/overcharge/fraud bills, Meridian faces **₹6.5 lakh to ₹9.0 lakh/month (~₹80+ lakh/year)** in preventable cash leakage.
-- **Fix:** Removed policy routing from the LLM prompt; made `validation.run_checks()` the sole authority for `review_reasons` and `needs_review` in `pipeline.py:105-108`. Added `parse_llm_json()` in `extraction.py` and `_persist_failed_document()` fallback in `pipeline.py` / `cli.py` so failed documents are never skipped and always route to review with `processing_error`.
+- **Fix:** (`b99269a`, `a81d3aa`) Removed policy routing from the LLM prompt; made `validation.run_checks()` the sole authority for `review_reasons` and `needs_review` in `pipeline.py:105-108`. Added `parse_llm_json()` in `extraction.py` and `_persist_failed_document()` fallback in `pipeline.py` / `cli.py` so failed documents are never skipped and always route to review with `processing_error`.
 - **Regression test:** `tests/test_pipeline.py::test_deterministic_checks_override_injected_llm_routing` and `tests/test_pipeline.py::test_processing_error_fallback_never_drops_document`
 - **Status:** fixed
 
@@ -54,7 +54,7 @@
   - On `dev_017.txt` (Bharat Abrasives invoice for `₹5,00,000.00`), starter output:
     `"total": "500000.00", "required_approvals": 1` (expected: `2`, missed because `500000 > 500000` is `False`).
 - **What it could cost Meridian (F1 to F3):** One uncaught double-click on a ₹5,00,000 invoice like `dev_017` overpays **₹5,00,000**; paying credit note `dev_007` instead of deducting it costs `2 × ₹11,446 = ₹22,892`. If just 2 double-click payment entries per month slip past Treasury on average ₹65,000 invoices, that costs **₹1.3 lakh/month (₹15.6 lakh/year)**.
-- **Fix:** Added `UNIQUE(invoice_id, user_id)` on `approvals` and `UNIQUE(invoice_id)` on `payments` in `db.py`, updated `approve_invoice()` in `api.py` to count `COUNT(DISTINCT user_id)`, reject `credit_note` / `duplicate` / `rejected` / empty-note review approvals with HTTP 400, added `audit_logs` table for both approvals and rejections, and implemented `compute_required_approvals()` in `validation.py`.
+- **Fix:** (`057748c`, `a81d3aa`) Added `UNIQUE(invoice_id, user_id)` on `approvals` and `UNIQUE(invoice_id)` on `payments` in `db.py`, updated `approve_invoice()` in `api.py` to count `COUNT(DISTINCT user_id)`, reject `credit_note` / `duplicate` / `rejected` / empty-note review approvals with HTTP 400, added `audit_logs` table for both approvals and rejections, and implemented `compute_required_approvals()` in `validation.py`.
 - **Regression test:** `tests/test_api.py::test_approve_is_idempotent_and_creates_single_payment`, `tests/test_api.py::test_two_approval_invoice_requires_distinct_approvers`, `tests/test_api.py::test_cannot_approve_duplicate_or_credit_note_or_review_without_note`, `tests/test_validation.py::test_required_approvals_rules`
 - **Status:** fixed
 
@@ -81,7 +81,7 @@
   - On `dev_024.txt` (Sitara Industrial Supplies where `bank_account` changed from `50200012345678` to `50200012349999` under the same IFSC `ZEPH0001234`), starter `validation.py` output:
     `check_bank_details() -> []` (missed the bank account change completely!).
 - **What it could cost Meridian (F1 to F3):** Farhan noted Meridian lost **₹3.8 lakh** last quarter to a bank-account-change email. Missing `dev_024` (₹13,098) and `dev_010` (₹25,370) exposes **₹38,468** on those two dev invoices alone, and one real bank-swap fraud at the same Zephyr/Orbit/Tal bank branch would easily cost **₹1–4 lakh**. On the flip side, falsely flagging every Maharashtra invoice + rounded invoice (~65% of 3,000 docs = 1,950 unnecessary reviews/month × ₹85) wastes **₹1,65,750/month (₹19.9 lakh/year)** in AP time and causes late MSME payments.
-- **Fix:** Rewrote `validation.py` to implement all 11 policy checks deterministically using `Decimal`, Mod-36 checksum verification, GSTIN-based domestic vendor lookup, normalized invoice number + FY + supplier key duplicate checks, digits-only bank account + case-insensitive IFSC comparison, and `round_off` with `₹1.00` tolerance.
+- **Fix:** (`a81d3aa`) Rewrote `validation.py` to implement all 11 policy checks deterministically using `Decimal`, Mod-36 checksum verification, GSTIN-based domestic vendor lookup, normalized invoice number + FY + supplier key duplicate checks, digits-only bank account + case-insensitive IFSC comparison, and `round_off` with `₹1.00` tolerance.
 - **Regression test:** `tests/test_validation.py::test_gstin_checksum_failure_rejected`, `test_intra_state_cgst_sgst_is_fine`, `test_totals_match_with_round_off_and_tolerance`, `test_duplicate_of_paid_invoice_normalized`, `test_same_invoice_number_different_fy_is_not_duplicate`, `test_bank_account_number_change_detected`, `test_vendor_matched_by_gstin_despite_name_punctuation`, `test_vendor_new_within_90_days`
 - **Status:** fixed
 
@@ -93,7 +93,7 @@
 - **What's wrong:** Every prompt sent to the LLM provider included (1) the unmasked `document_text` containing the vendor's bank account number, (2) the full text of `reference/vendors.csv` containing all 38 vendors' bank account numbers and contact emails, and (3) 3 few-shot examples from `dev.jsonl` with unmasked bank accounts.
 - **Impact:** Every single invoice processed leaked 38+ full bank account numbers to an external third-party API, violating Section 5.1 and DPDP data-minimization principles.
 - **How I found it:** Reading Priya Natarajan's email in `STAKEHOLDER_THREAD.md`, `AP_POLICY.md` §5, and `extraction.py:22-66`.
-- **Fix:** Removed `vendors.csv`, `AP_POLICY.md`, and `dev.jsonl` from `build_extraction_prompt()`. Added `mask_sensitive_text()` and `unmask_bank_account()` in `extraction.py` to mask bank account numbers to `**********5678` (keeping only the last 4 digits) before calling the LLM and restore the original digits from a local in-memory vault afterward. Also stored `masked_prompt` in `llm_calls` for DPO auditability.
+- **Fix:** (`b99269a`, `057748c`) Removed `vendors.csv`, `AP_POLICY.md`, and `dev.jsonl` from `build_extraction_prompt()`. Added `mask_sensitive_text()` and `unmask_bank_account()` in `extraction.py` to mask bank account numbers to `**********5678` (keeping only the last 4 digits) before calling the LLM and restore the original digits from a local in-memory vault afterward. Also stored `masked_prompt` in `llm_calls` for DPO auditability.
 - **Regression test:** `tests/test_pipeline.py::test_document_text_reaches_the_model_with_bank_account_masked` and `tests/test_pipeline.py::test_mask_and_unmask_bank_account`
 - **Status:** fixed
 
@@ -105,7 +105,7 @@
 - **What's wrong:** Untrusted text extracted into `notes` is rendered as raw HTML instead of escaped text.
 - **Impact:** A hostile vendor document can steal session cookies or trigger unauthorized `POST /api/invoices/{id}/approve` requests from the approver's browser.
 - **How I found it:** Reading `data/invoices/dev/dev_013.txt` line 20 and grepping `frontend/src/` for `notes` and `dangerouslySetInnerHTML`.
-- **Fix:** Replaced `<div dangerouslySetInnerHTML={{ __html: selected.notes }} />` with `<p>{selected.notes}</p>` in `frontend/src/App.tsx`, and added `_HTML_SCRIPT_RE` in `validation.py` so any document containing HTML/script tags or event handlers is deterministically flagged `suspicious_content`.
+- **Fix:** (`047feb7`, `a81d3aa`) Replaced `<div dangerouslySetInnerHTML={{ __html: selected.notes }} />` with `<p>{selected.notes}</p>` in `frontend/src/App.tsx`, and added `_HTML_SCRIPT_RE` in `validation.py` so any document containing HTML/script tags or event handlers is deterministically flagged `suspicious_content`.
 - **Regression test:** `tests/test_validation.py::test_suspicious_content_prompt_injection_and_xss`
 - **Status:** fixed
 
@@ -117,7 +117,7 @@
 - **What's wrong:** In `pricing.py`, `USD_PER_MTOK` stores per-1,000-token prices (e.g., `"claude-opus-5-5": (0.004, 0.020)`) while `cost_usd()` divides by `1_000_000`. That makes every recorded cost **1,000x too small** (`$165 × 88 = ₹14,520`; divided by 1,000 = `₹14.52`, rounded to `₹15` on the dashboard!). On top of that, `extract()` makes 2 full LLM calls per document with ~6,400 input tokens each, even for `.json` government e-invoices (`dev_006`, `dev_007`, `dev_021`) that are already structured JSON.
 - **Impact:** Complete loss of cost visibility for engineering and finance, and 4x budget overrun per document.
 - **How I found it:** Doing the math on Deepak Menon's email (`$165 × 88 / 2400`) and inspecting `pricing.py`.
-- **Fix:** Fixed `USD_PER_MTOK` in `pricing.py` to true per-million token prices (`(4.00, 20.00)` for `claude-opus-5-5`, `(0.075, 0.30)` for `gemini-3.1-flash-lite`), cut extraction to 1 compact pass (~950 input tokens), and added `extract_from_einvoice_json()` so `.json` e-invoices use 0 LLM calls. Average cost is now **₹0.0138/document**.
+- **Fix:** (`b99269a`) Fixed `USD_PER_MTOK` in `pricing.py` to true per-million token prices (`(4.00, 20.00)` for `claude-opus-5-5`, `(0.075, 0.30)` for `gemini-3.1-flash-lite`), cut extraction to 1 compact pass (~950 input tokens), and added `extract_from_einvoice_json()` so `.json` e-invoices use 0 LLM calls. Average cost is now **₹0.0138/document**.
 - **Regression test:** `tests/test_pipeline.py::test_pricing_table_is_per_million_tokens` and `tests/test_pipeline.py::test_einvoice_json_fast_path_zero_llm_calls`
 - **Status:** fixed
 
@@ -131,7 +131,7 @@
   2. `parse_date()` calls `dateparser.parse(str(value))` without `dayfirst=True`. Even `test_parsing.py:27` had a buggy test (`assert parse_date("03/04/2026") == date(2026, 3, 4)`) that violated `AP_POLICY.md` §1 ("Indian vendors print dates day first... Vendors whose country in the vendor master is US print dates month first").
 - **Impact:** Indian invoices dated between the 1st and 12th of any month get their day and month swapped (`dev_002` `03/04/2026`, `dev_004` `08/04/2026`, `dev_006` `08/04/2026`, `dev_010` `09-04-2026`, `dev_011` `12/04/2026`, `dev_015` `02/04/2026`, `dev_018` `10-04-2026`, `dev_020` `12/05/2026`, `dev_022` `05.04.2026`), corrupting `vendor_new` 90-day math and FY duplicate checks!
 - **How I found it:** Reading `parsing.py`, `test_parsing.py`, and `AP_POLICY.md` §1.
-- **Fix:** Built `parse_decimal()` and updated `parse_amount()` in `parsing.py` to handle `Rs.`, `Rs`, `/-`, `$`, `lakh`, and `crore` using exact `Decimal` arithmetic. Set `parse_date(..., dayfirst=True)` by default for Indian vendors and `dayfirst=False` in `pipeline.normalize()` when the matched vendor's `country == "US"` (`dev_014`).
+- **Fix:** (`a81d3aa`, `b99269a`) Built `parse_decimal()` and updated `parse_amount()` in `parsing.py` to handle `Rs.`, `Rs`, `/-`, `$`, `lakh`, and `crore` using exact `Decimal` arithmetic. Set `parse_date(..., dayfirst=True)` by default for Indian vendors and `dayfirst=False` in `pipeline.normalize()` when the matched vendor's `country == "US"` (`dev_014`).
 - **Regression test:** `tests/test_parsing.py::test_parse_amount_rs_prefix_and_slash_dash_suffix`, `test_parse_amount_lakh_and_crore_words`, `test_parse_date_indian_day_first_default`, `test_parse_date_us_month_first`
 - **Status:** fixed
 
@@ -146,7 +146,7 @@
   3. `run_eval.py` skips exceptions before incrementing `total` and ignores routing accuracy completely.
 - **Impact:** Failed documents silently vanish from Meridian's nightly batch job without alerting AP, and evaluation scores are artificially inflated.
 - **How I found it:** Reading `extraction.py:22-31`, `cli.py:46-53`, and `eval/run_eval.py:39-47`.
-- **Fix:** Deleted `_few_shot_examples()`, added `_persist_failed_document()` in `pipeline.py` and `_fallback_contract()` in `cli.py` so every document produces a valid contract line with `processing_error` on failure, and rewrote `eval/run_eval.py`.
+- **Fix:** (`b99269a`, `2346954`) Deleted `_few_shot_examples()`, added `_persist_failed_document()` in `pipeline.py` and `_fallback_contract()` in `cli.py` so every document produces a valid contract line with `processing_error` on failure, and rewrote `eval/run_eval.py`.
 - **Regression test:** `tests/test_pipeline.py::test_processing_error_fallback_never_drops_document`
 - **Status:** fixed
 
