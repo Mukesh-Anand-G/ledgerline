@@ -14,18 +14,24 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; }
-button, textarea, input { font: inherit; }
+button, textarea, input, select { font: inherit; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-.topbar { display: flex; align-items: baseline; gap: 1rem; padding: 0.9rem 1.5rem; border-bottom: 1px solid var(--rule); background: var(--surface); }
+.topbar { display: flex; align-items: center; gap: 1rem; padding: 0.9rem 1.5rem; border-bottom: 1px solid var(--rule); background: var(--surface); flex-wrap: wrap; }
 .topbar h1 { font-size: 1.25rem; margin: 0; letter-spacing: -0.01em; }
 .org { color: var(--muted); }
-.upload { margin-left: auto; cursor: pointer; padding: 0.4rem 0.8rem; border: 1px solid var(--ink); border-radius: 4px; }
+.stats-bar { font-size: 0.8rem; color: var(--muted); background: #f1f4f8; padding: 0.25rem 0.6rem; border-radius: 4px; }
+.user-switch { margin-left: auto; font-size: 0.85rem; color: var(--muted); }
+.user-switch select { padding: 0.25rem 0.5rem; border: 1px solid var(--rule); border-radius: 4px; background: var(--surface); color: var(--ink); }
+.upload { cursor: pointer; padding: 0.4rem 0.8rem; border: 1px solid var(--ink); border-radius: 4px; font-size: 0.9rem; }
 .upload input { display: none; }
 .message { margin: 0; padding: 0.5rem 1.5rem; background: #eef2f8; border-bottom: 1px solid var(--rule); }
 
 .layout { display: grid; grid-template-columns: minmax(320px, 2fr) 3fr; min-height: calc(100vh - 3.5rem); }
 .queue { border-right: 1px solid var(--rule); overflow: auto; }
+.queue-filters { display: flex; gap: 0.4rem; padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--rule); background: var(--surface); }
+.queue-filters button { font-size: 0.78rem; padding: 0.25rem 0.6rem; border: 1px solid var(--rule); border-radius: 4px; background: transparent; cursor: pointer; color: var(--muted); }
+.queue-filters button.active { background: var(--ink); color: #fff; border-color: var(--ink); }
 .detail { padding: 1.25rem 1.5rem 3rem; overflow: auto; }
 @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } .queue { border-right: none; border-bottom: 1px solid var(--rule); } }
 
@@ -42,12 +48,20 @@ td small { display: block; color: var(--muted); }
 .badge.ready_for_approval, .badge.approved { color: var(--ready); }
 .badge.rejected { color: var(--muted); }
 
-.detail h2 { margin-top: 0; }
+.detail h2 { margin-top: 0; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .detail h3 { font-size: 0.95rem; margin: 1.5rem 0 0.5rem; }
-.fields { display: grid; grid-template-columns: max-content 1fr; gap: 0.35rem 1.25rem; margin: 0; }
+.fields { display: grid; grid-template-columns: max-content 1fr; gap: 0.35rem 1.25rem; margin: 0; align-items: baseline; }
 .fields dt { color: var(--muted); }
-.fields dd { margin: 0; font-variant-numeric: tabular-nums; }
+.fields dd { margin: 0; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
 .fields .total { font-weight: 700; }
+
+.ev-badge { font-size: 0.7rem; padding: 0.05rem 0.4rem; border-radius: 3px; border: 1px solid var(--rule); background: #f8fafc; color: var(--muted); font-family: monospace; }
+.ev-badge.verified { cursor: pointer; color: var(--focus); border-color: #b8ccf4; background: #eef4ff; }
+.ev-badge.verified.active { background: var(--focus); color: #fff; border-color: var(--focus); }
+.ev-badge.unverified { color: #9a3412; border-color: #f3c6b6; background: #fff5f2; }
+.ev-active-hint { font-weight: normal; color: var(--focus); margin-left: 0.5rem; }
+.ev-highlight { background: #fde047; color: #111827; padding: 0.05rem 0.15rem; border-radius: 2px; font-weight: 600; outline: 2px solid #eab308; }
+
 .callout { border-left: 3px solid var(--rule); padding: 0.25rem 1rem; margin-top: 1rem; }
 .callout.review { border-color: var(--review); }
 .callout.warning { border-color: #b7791f; }
@@ -57,6 +71,7 @@ td small { display: block; color: var(--muted); }
 .decision textarea { min-height: 4rem; padding: 0.5rem; border: 1px solid var(--rule); border-radius: 4px; }
 .actions { display: flex; gap: 0.6rem; }
 .actions button { padding: 0.5rem 1.1rem; border-radius: 4px; border: 1px solid var(--ink); background: var(--ink); color: #fff; cursor: pointer; }
+.actions button:disabled { opacity: 0.45; cursor: not-allowed; }
 .actions button.secondary { background: transparent; color: var(--ink); }
 .hint, .empty { color: var(--muted); }
 .empty { padding: 1rem 1.25rem; }
