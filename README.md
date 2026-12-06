@@ -171,4 +171,26 @@ submission/               templates for your write-ups
 
 ## Running my version
 
-_Describe anything that changed about setup or commands._
+Setup and batch commands remain 100% compatible with the output contract (`make setup`, `make test`, `make dev`, `make predict`, `make eval`).
+
+### Provider configuration (`.env`)
+We evaluated with Google Gemini (`gemini-3.1-flash-lite`) via the OpenAI-compatible endpoint:
+```env
+LLM_PROVIDER=openai_compat
+LLM_MODEL=gemini-3.1-flash-lite
+OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
+OPENAI_API_KEY=<your-gemini-api-key>
+```
+
+### Feature flags for disputed-document rulings (off by default)
+To enable the policy extensions documented in `submission/RULINGS.md` when generating `submission/predictions_disputed.jsonl`:
+```bash
+LEDGERLINE_FLAG_LINE_ITEM_MATH=1 \
+LEDGERLINE_FLAG_FUTURE_INVOICE_DATE=1 \
+LEDGERLINE_FLAG_OCR_GSTIN_SUSPECT=1 \
+LEDGERLINE_FLAG_DOMESTIC_FOREIGN_CURRENCY=1 \
+python -m ledgerline.cli predict \
+    --input ../data/invoices/disputed \
+    --reference ../data/reference \
+    --output ../submission/predictions_disputed.jsonl
+```
